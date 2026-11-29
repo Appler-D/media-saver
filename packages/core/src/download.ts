@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createWriteStream, existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, open, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -249,6 +249,18 @@ async function convertImageToJpg(sourcePath: string, targetPath: string): Promis
   });
 }
 
+async function isGifFile(path: string): Promise<boolean> {
+  const handle = await open(path, 'r');
+  try {
+    const header = Buffer.alloc(6);
+    const { bytesRead } = await handle.read(header, 0, 6, 0);
+    const signature = header.toString('ascii', 0, bytesRead);
+    return signature === 'GIF87a' || signature === 'GIF89a';
+  } finally {
+    await handle.close();
+  }
+}
+
 async function downloadImageFile(
   image: MediaImage,
   outputDir: string,
@@ -256,30 +268,28 @@ async function downloadImageFile(
   options: DownloadOptions,
 ): Promise<string> {
   const format = options.imageFormat ?? 'original';
-  const isJpgSource = /^jpe?g$/i.test(image.ext);
-  const targetExt = format === 'jpg' ? 'jpg' : image.ext;
-  const target = uniquePath(join(outputDir, `${baseName}.${targetExt}`));
+  const stream: MediaStream = { url: image.url, ext: image.ext, headers: image.headers };
 
-  if (format !== 'jpg' || isJpgSource) {
-    await downloadStream(
-      { url: image.url, ext: image.ext, headers: image.headers },
-      target,
-      'image',
-      options,
-    );
+  if (format !== 'jpg') {
+    const target = uniquePath(join(outputDir, `${baseName}.${image.ext}`));
+    await downloadStream(stream, target, 'image', options);
     return target;
   }
 
   const tempDir = await mkdtemp(join(tmpdir(), 'media-saver-image-'));
   try {
     const sourcePath = join(tempDir, `source.${image.ext}`);
-    await downloadStream(
-      { url: image.url, ext: image.ext, headers: image.headers },
-      sourcePath,
-      'image',
-      options,
-    );
-    await convertImageToJpg(sourcePath, target);
+    await downloadStream(stream, sourcePath, 'image', options);
+
+    if (await isGifFile(sourcePath)) {
+      const target = uniquePath(join(outputDir, `${baseName}.gif`));
+      await copyFile(sourcePath, target);
+      return target;
+    }
+
+    const target = uniquePath(join(outputDir, `${baseName}.jpg`));
+    if (/^jpe?g$/i.test(image.ext)) await copyFile(sourcePath, target);
+    else await convertImageToJpg(sourcePath, target);
     return target;
   } finally {
     await rm(tempDir, { recursive: true, force: true });

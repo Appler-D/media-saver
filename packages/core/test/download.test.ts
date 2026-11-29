@@ -10,17 +10,19 @@ const fileBytes = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
   'base64',
 );
+const gifBytes = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 
 let server: Server;
 let baseUrl: string;
 
 beforeAll(async () => {
-  server = createServer((_request, response) => {
+  server = createServer((request, response) => {
+    const body = request.url?.includes('anim') ? gifBytes : fileBytes;
     response.writeHead(200, {
       'content-type': 'application/octet-stream',
-      'content-length': fileBytes.length,
+      'content-length': body.length,
     });
-    response.end(fileBytes);
+    response.end(body);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -84,6 +86,25 @@ describe('download engine', () => {
       const bytes = await readFile(path);
       expect(bytes[0]).toBe(0xff);
       expect(bytes[1]).toBe(0xd8);
+    } finally {
+      await rm(outputDir, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves GIF animation even when JPG output is requested', async () => {
+    const outputDir = await mkdtemp(join(tmpdir(), 'media-saver-test-'));
+    try {
+      const paths = await downloadImages(
+        {
+          ...baseItem,
+          images: [{ id: 'image-1', url: `${baseUrl}/anim.gif`, ext: 'jpeg', watermark: 'none' }],
+        },
+        { outputDir, imageFormat: 'jpg' },
+      );
+      const [path] = paths;
+      if (!path) throw new Error('missing downloaded file');
+      expect(path.endsWith('.gif')).toBe(true);
+      expect((await readFile(path)).equals(gifBytes)).toBe(true);
     } finally {
       await rm(outputDir, { recursive: true, force: true });
     }

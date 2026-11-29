@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
@@ -642,7 +642,8 @@ export async function startMediaServer(options: MediaServerOptions = {}): Promis
       throw new ResolveError('not_found', '没有这张图片');
     }
 
-    const wantsJpg = request.query.download === '1' && request.query.format === 'jpg';
+    const wantsJpg =
+      request.query.download === '1' && request.query.format === 'jpg' && !/^gif$/i.test(image.ext);
     if (wantsJpg) {
       await mkdir(TEMP_DIR, { recursive: true });
       const filePath = await downloadImage(image, {
@@ -660,7 +661,7 @@ export async function startMediaServer(options: MediaServerOptions = {}): Promis
         imageCount: job.item.images?.length,
       }).catch(() => {});
 
-      reply.header('content-type', 'image/jpeg');
+      reply.header('content-type', mimeForExt(extname(filename).slice(1)));
       reply.header('content-length', info.size);
       reply.header('content-disposition', attachment(filename));
       reply.header('cache-control', 'no-store');
