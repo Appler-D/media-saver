@@ -11,13 +11,21 @@ const fileBytes = Buffer.from(
   'base64',
 );
 const gifBytes = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+const animBytes = Buffer.from(
+  'AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAAhmcmVlAAAAZG1kYXQAAAGzABAHAAABthBgUYUG2CyB4AAAAbZQ8CN/AAABtlFgI38AAAG2UfAjfwAAAbZSYCN/AAABtlLwI38AAAG2U2AjfwAAAbZT8CN/AAABtlRgI38AAAG2VPAjfwAAA2ltb292AAAAbG12aGQAAAAAAAAAAAAAAAAAAAPoAAABkAABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAACk3RyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAABkAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAEAAAABAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAAAZAAAAAAAAEAAAAAAgttZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAADIAAAAUAFXEAAAAAAAtaGRscgAAAAAAAAAAdmlkZQAAAAAAAAAAAAAAAFZpZGVvSGFuZGxlcgAAAAG2bWluZgAAABR2bWhkAAAAAQAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAABdnN0YmwAAADWc3RzZAAAAAAAAAABAAAAxm1wNHYAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAEAAQAEgAAABIAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY//8AAABgZXNkcwAAAAADgICATwABAASAgIBBIBEAAAAAAw1AAAAHMAWAgIAvAAABsAEAAAG1iRMAAAEAAAABIADEjYgAzQCEAhRjAAABskxhdmM1OC40Mi4xMDIGgICAAQIAAAAQcGFzcAAAAAEAAAABAAAAGHN0dHMAAAAAAAAAAQAAAAoAAAIAAAAAFHN0c3MAAAAAAAAAAQAAAAEAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAoAAAABAAAAPHN0c3oAAAAAAAAAAAAAAAoAAAAUAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAAFHN0Y28AAAAAAAAAAQAAACwAAABidWR0YQAAAFptZXRhAAAAAAAAACFoZGxyAAAAAAAAAABtZGlyYXBwbAAAAAAAAAAAAAAAAC1pbHN0AAAAJal0b28AAAAdZGF0YQAAAAEAAAAATGF2ZjU4LjI0LjEwMQ==',
+  'base64',
+);
 
 let server: Server;
 let baseUrl: string;
 
 beforeAll(async () => {
   server = createServer((request, response) => {
-    const body = request.url?.includes('anim') ? gifBytes : fileBytes;
+    const body = request.url?.includes('anim.mp4')
+      ? animBytes
+      : request.url?.includes('anim')
+        ? gifBytes
+        : fileBytes;
     response.writeHead(200, {
       'content-type': 'application/octet-stream',
       'content-length': body.length,
@@ -105,6 +113,34 @@ describe('download engine', () => {
       if (!path) throw new Error('missing downloaded file');
       expect(path.endsWith('.gif')).toBe(true);
       expect((await readFile(path)).equals(gifBytes)).toBe(true);
+    } finally {
+      await rm(outputDir, { recursive: true, force: true });
+    }
+  });
+
+  it('converts a Douyin live photo animation to GIF', async () => {
+    const outputDir = await mkdtemp(join(tmpdir(), 'media-saver-test-'));
+    try {
+      const paths = await downloadImages(
+        {
+          ...baseItem,
+          images: [
+            {
+              id: 'image-1',
+              url: `${baseUrl}/static.webp`,
+              ext: 'webp',
+              watermark: 'none',
+              animation: { url: `${baseUrl}/anim.mp4`, ext: 'mp4' },
+            },
+          ],
+        },
+        { outputDir, imageFormat: 'jpg' },
+      );
+      const [path] = paths;
+      if (!path) throw new Error('missing downloaded file');
+      expect(path.endsWith('.gif')).toBe(true);
+      const signature = (await readFile(path)).toString('ascii', 0, 6);
+      expect(signature === 'GIF87a' || signature === 'GIF89a').toBe(true);
     } finally {
       await rm(outputDir, { recursive: true, force: true });
     }

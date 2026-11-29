@@ -220,15 +220,25 @@ function buildImages(item: DouyinItem): MediaImage[] {
     .map((image, index): MediaImage | undefined => {
       const url = pickImageUrl(image);
       if (!url) return undefined;
+      const animationUrls = urlsOf(image.video?.play_addr).map(toHttps);
+      const animationUrl = animationUrls[0];
       return {
         id: `image-${index + 1}`,
         url: toHttps(url),
         ext: extensionFromUrl(url, 'jpeg'),
-        label: `图片 ${index + 1}`,
+        label: `图片 ${index + 1}${animationUrl ? ' · 动图' : ''}`,
         watermark: 'none',
         headers: DOUYIN_HEADERS,
         width: image.width,
         height: image.height,
+        animation: animationUrl
+          ? {
+              url: animationUrl,
+              backupUrls: animationUrls.slice(1),
+              ext: 'mp4',
+              headers: DOUYIN_HEADERS,
+            }
+          : undefined,
       } satisfies MediaImage;
     })
     .filter((image): image is MediaImage => image !== undefined);

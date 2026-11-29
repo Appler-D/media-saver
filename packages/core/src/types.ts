@@ -38,6 +38,8 @@ export interface MediaImage {
   headers?: Record<string, string>;
   width?: number;
   height?: number;
+  /** 动图的原始视频；保存图片时转换为 GIF */
+  animation?: MediaStream;
 }
 
 export interface MediaItem {

@@ -115,7 +115,7 @@ function render(item, jobId) {
 
     resultElement.innerHTML = `
       <div class="item-head">${cover}<div class="item-meta"><h1>${escapeHtml(item.title)}</h1><p>${escapeHtml(meta)}</p></div></div>
-      <p class="hint">共 ${item.images?.length ?? 0} 张图片，点击下载；静态图转 JPG，GIF 保留原格式。</p>
+      <p class="hint">共 ${item.images?.length ?? 0} 张图片，点击下载；静态图转 JPG，动图保存为 GIF。</p>
       <div class="thumbs">${images}</div>
     `;
   } else {

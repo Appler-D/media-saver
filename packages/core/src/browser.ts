@@ -239,6 +239,7 @@ export async function captureDouyinNote(
     try {
       await page.setUserAgent(await browserUserAgent(browser));
       await page.setViewport({ width: 1280, height: 900 });
+      let capturedItem: DouyinItem | undefined;
       let capturedMusic: DouyinItem['music'] | undefined;
       let capturedAudioUrl: string | undefined;
       const isAudioUrl = (value: string): boolean => /\.(mp3|m4a|aac)(\?|$)/i.test(value);
@@ -266,7 +267,10 @@ export async function captureDouyinNote(
                 ? [data.aweme_detail]
                 : [];
             const match = list.find((item) => String(item.aweme_id ?? '') === awemeId);
-            if (match?.music) capturedMusic = match.music;
+            if (match) {
+              capturedItem = match;
+              if (match.music) capturedMusic = match.music;
+            }
           })
           .catch(() => {});
       };
@@ -288,6 +292,16 @@ export async function captureDouyinNote(
           performance.getEntriesByType('resource').map((entry) => entry.name),
         )) as string[];
         capturedAudioUrl = resources.find(isAudioUrl);
+      }
+
+      if (capturedItem?.images?.length) {
+        return {
+          ...capturedItem,
+          music:
+            capturedItem.music ??
+            capturedMusic ??
+            (capturedAudioUrl ? { play_url: { url_list: [capturedAudioUrl] } } : undefined),
+        };
       }
 
       const data = (await page.evaluate(NOTE_COLLECT)) as {

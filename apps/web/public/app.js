@@ -306,7 +306,8 @@ function renderImages(item, jobId) {
       </div>`
     : '';
 
-  return `<p class="hint">共 ${images.length} 张图片，可全选或勾选后保存；静态图转 JPG，GIF 保留原格式。</p>
+  const hasAnimation = images.some((image) => image.animation);
+  return `<p class="hint">共 ${images.length} 张图片，可全选或勾选后保存；静态图转 JPG${hasAnimation ? '，动图保存为 GIF' : ''}。</p>
     <div class="thumbs">${thumbs}</div>
     <div class="image-actions">
       <span class="image-count" data-image-count>已选 ${images.length} / ${images.length}</span>

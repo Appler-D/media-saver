@@ -183,9 +183,7 @@ async function main(): Promise<void> {
           }
           printItem(item);
           console.log(
-            pc.dim(
-              imageFormat === 'jpg' ? '图片将转换为 JPG（GIF 保留原格式）' : '保留原始图片格式',
-            ),
+            pc.dim(imageFormat === 'jpg' ? '图片将转换为 JPG（动图转 GIF）' : '保留原始图片格式'),
           );
           const paths = await downloadImages(item, { outputDir, onProgress, imageFormat });
           const firstPath = paths[0];

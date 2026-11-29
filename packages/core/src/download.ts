@@ -249,6 +249,43 @@ async function convertImageToJpg(sourcePath: string, targetPath: string): Promis
   });
 }
 
+async function convertVideoToGif(sourcePath: string, targetPath: string): Promise<void> {
+  const ffmpeg = await findFfmpeg();
+  if (!ffmpeg) {
+    throw new ResolveError('ffmpeg_missing', '动图保存为 GIF 需要 ffmpeg，请安装 ffmpeg 后重试');
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(
+      ffmpeg,
+      [
+        '-y',
+        '-t',
+        '15',
+        '-i',
+        sourcePath,
+        '-vf',
+        'fps=12,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=sierra2_4a',
+        '-loop',
+        '0',
+        targetPath,
+      ],
+      { stdio: ['ignore', 'ignore', 'pipe'] },
+    );
+    let stderr = '';
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr = `${stderr}${chunk.toString()}`.slice(-1000);
+    });
+    child.on('error', (error) => {
+      reject(new ResolveError('download_failed', `无法启动 ffmpeg：${error.message}`));
+    });
+    child.on('close', (code) => {
+      if (code === 0 && existsSync(targetPath)) resolve();
+      else reject(new ResolveError('download_failed', `动图转 GIF 失败：${stderr}`));
+    });
+  });
+}
+
 async function isGifFile(path: string): Promise<boolean> {
   const handle = await open(path, 'r');
   try {
@@ -278,6 +315,14 @@ async function downloadImageFile(
 
   const tempDir = await mkdtemp(join(tmpdir(), 'media-saver-image-'));
   try {
+    if (image.animation) {
+      const sourcePath = join(tempDir, `animation.${image.animation.ext}`);
+      await downloadStream(image.animation, sourcePath, 'image', options);
+      const target = uniquePath(join(outputDir, `${baseName}.gif`));
+      await convertVideoToGif(sourcePath, target);
+      return target;
+    }
+
     const sourcePath = join(tempDir, `source.${image.ext}`);
     await downloadStream(stream, sourcePath, 'image', options);
 

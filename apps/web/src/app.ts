@@ -643,7 +643,9 @@ export async function startMediaServer(options: MediaServerOptions = {}): Promis
     }
 
     const wantsJpg =
-      request.query.download === '1' && request.query.format === 'jpg' && !/^gif$/i.test(image.ext);
+      request.query.download === '1' &&
+      request.query.format === 'jpg' &&
+      (Boolean(image.animation) || !/^gif$/i.test(image.ext));
     if (wantsJpg) {
       await mkdir(TEMP_DIR, { recursive: true });
       const filePath = await downloadImage(image, {

@@ -22,6 +22,9 @@ export interface DouyinImage {
   download_url_list?: string[];
   width?: number;
   height?: number;
+  video?: {
+    play_addr?: DouyinUrlList;
+  };
 }
 
 export interface DouyinMusic {
