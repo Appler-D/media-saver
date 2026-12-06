@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import puppeteer, { type Browser } from 'puppeteer-core';
@@ -106,6 +107,28 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
+async function connectExistingBrowser(userDataDir: string): Promise<Browser | undefined> {
+  try {
+    const raw = await readFile(join(userDataDir, 'DevToolsActivePort'), 'utf8');
+    const [port, path] = raw.trim().split(/\r?\n/);
+    if (!port || !path) return undefined;
+    const probe = await fetch(`http://127.0.0.1:${port}/json/version`, {
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!probe.ok) return undefined;
+    const browser = await puppeteer.connect({
+      browserWSEndpoint: `ws://127.0.0.1:${port}${path}`,
+      defaultViewport: null,
+    });
+    browser.on('disconnected', () => {
+      browserPromise = undefined;
+    });
+    return browser;
+  } catch {
+    return undefined;
+  }
+}
+
 async function launchBrowser(): Promise<Browser> {
   const executablePath = findBrowserExecutable();
   if (!executablePath) {
@@ -115,11 +138,15 @@ async function launchBrowser(): Promise<Browser> {
     );
   }
 
+  const userDataDir = join(homedir(), '.media-saver', 'browser-profile');
+  const existing = await connectExistingBrowser(userDataDir);
+  if (existing) return existing;
+
   try {
     const browser = await puppeteer.launch({
       executablePath,
       headless: process.env.MEDIA_SAVER_HEADLESS !== '0',
-      userDataDir: join(homedir(), '.media-saver', 'browser-profile'),
+      userDataDir,
       args: BROWSER_ARGS,
     });
     browser.on('disconnected', () => {
@@ -127,6 +154,8 @@ async function launchBrowser(): Promise<Browser> {
     });
     return browser;
   } catch (error) {
+    const recovered = await connectExistingBrowser(userDataDir);
+    if (recovered) return recovered;
     const message = error instanceof Error ? error.message : String(error);
     throw new ResolveError('blocked', `无法启动浏览器：${message}`, { cause: error });
   }
