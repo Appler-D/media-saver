@@ -271,6 +271,10 @@ export async function captureDouyinNote(
       let capturedItem: DouyinItem | undefined;
       let capturedMusic: DouyinItem['music'] | undefined;
       let capturedAudioUrl: string | undefined;
+      let resolveCaptured: ((item: DouyinItem) => void) | undefined;
+      const capturedPromise = new Promise<DouyinItem>((resolve) => {
+        resolveCaptured = resolve;
+      });
       const isAudioUrl = (value: string): boolean => /\.(mp3|m4a|aac)(\?|$)/i.test(value);
       const musicListener = (response: import('puppeteer-core').HTTPResponse): void => {
         const responseUrl = response.url();
@@ -299,6 +303,7 @@ export async function captureDouyinNote(
             if (match) {
               capturedItem = match;
               if (match.music) capturedMusic = match.music;
+              if (match.images?.length) resolveCaptured?.(match);
             }
           })
           .catch(() => {});
@@ -307,13 +312,32 @@ export async function captureDouyinNote(
 
       const target = `https://www.douyin.com/note/${awemeId}`;
       options.log?.(`抖音：打开 ${target}`);
-      await page.goto(target, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+      const navigation = page
+        .goto(target, { waitUntil: 'domcontentloaded', timeout: timeoutMs })
+        .catch(() => {});
+      const early = await Promise.race([
+        capturedPromise,
+        new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 10_000)),
+      ]);
+      if (early) {
+        if (early.music) return early;
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        return {
+          ...early,
+          music:
+            early.music ??
+            capturedMusic ??
+            (capturedAudioUrl ? { play_url: { url_list: [capturedAudioUrl] } } : undefined),
+        };
+      }
+
+      await navigation;
       await page
         .waitForFunction(NOTE_READY, { timeout: Math.min(timeoutMs, 20_000) })
         .catch(() => {});
-      await new Promise((resolve) => setTimeout(resolve, 2500));
+      await new Promise((resolve) => setTimeout(resolve, 800));
       if (!capturedMusic) {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await new Promise((resolve) => setTimeout(resolve, 800));
       }
       page.off('response', musicListener);
       if (!capturedAudioUrl) {

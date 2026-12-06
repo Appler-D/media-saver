@@ -32,6 +32,7 @@ const COOKIE_FILE = join(homedir(), '.media-saver', 'cookies.json');
 const PLATFORM_FILE = join(homedir(), '.media-saver', 'platforms.json');
 const TEMP_DIR = join(homedir(), '.media-saver', 'web-temp');
 const JOB_TTL_MS = 30 * 60 * 1000;
+const RESOLVE_CACHE_TTL_MS = 10 * 60 * 1000;
 const PLATFORM_IDS = listAdapters().map((adapter) => adapter.id);
 const PLATFORM_ID_SET = new Set<string>(PLATFORM_IDS);
 const COOKIE_PLATFORMS = ['bilibili', 'xiaohongshu'] as const;
@@ -213,6 +214,7 @@ export async function startMediaServer(options: MediaServerOptions = {}): Promis
   const publicDir = options.publicDir ?? join(process.cwd(), 'apps', 'web', 'public');
   const app = Fastify({ logger: { level: 'warn' } });
   const jobs = new Map<string, Job>();
+  const resolveCache = new Map<string, { jobId: string; item: MediaItem; expiresAt: number }>();
   let downloadQueue: Promise<void> = Promise.resolve();
 
   function enqueueDownload<T>(task: () => Promise<T>): Promise<T> {
@@ -229,6 +231,10 @@ export async function startMediaServer(options: MediaServerOptions = {}): Promis
       const cutoff = Date.now() - JOB_TTL_MS;
       for (const [id, job] of jobs) {
         if (job.createdAt < cutoff) jobs.delete(id);
+      }
+      const now = Date.now();
+      for (const [key, entry] of resolveCache) {
+        if (entry.expiresAt <= now || !jobs.has(entry.jobId)) resolveCache.delete(key);
       }
     },
     10 * 60 * 1000,
@@ -301,6 +307,7 @@ export async function startMediaServer(options: MediaServerOptions = {}): Promis
       return reply.code(400).send({ error: { code: 'invalid_input', message: '没有修改 Cookie' } });
     }
     await writeCookies(updates);
+    resolveCache.clear();
     return { cookies: cookieState(await readCookies()) };
   });
 
@@ -326,6 +333,7 @@ export async function startMediaServer(options: MediaServerOptions = {}): Promis
     }
 
     await writeEnabledPlatforms(enabled);
+    resolveCache.clear();
     return { platforms: platformState(new Set(enabled)) };
   });
 
@@ -343,10 +351,22 @@ export async function startMediaServer(options: MediaServerOptions = {}): Promis
       throw new ResolveError('unsupported_url', `${adapter.name} 已在平台管理中停用`);
     }
 
+    const cacheKey = `${adapter.id}:${input}`;
+    const cached = resolveCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now() && jobs.has(cached.jobId)) {
+      return { jobId: cached.jobId, item: cached.item };
+    }
+    if (cached) resolveCache.delete(cacheKey);
+
     const cookies = await readCookies();
     const item = await resolveMedia(input, { cookie: cookies[adapter.id] });
     const jobId = randomUUID();
     jobs.set(jobId, { item, createdAt: Date.now() });
+    resolveCache.set(cacheKey, {
+      jobId,
+      item,
+      expiresAt: Date.now() + RESOLVE_CACHE_TTL_MS,
+    });
     return { jobId, item };
   });
 
